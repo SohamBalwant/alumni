@@ -28,7 +28,8 @@ const PUBLIC_FIELDS =
   "name headline role company city batch degree program branch skills linkedinUrl photoUrl";
 
 /**
- * Roadmap Decision 2: Only admin-approved or alumnus-claimed profiles are shown publicly.
+ * Only approved or alumnus-claimed profiles are shown publicly. The scraper approves a
+ * profile itself when it has an IIITL education entry; an admin approves the rest.
  */
 const LISTED = {
   verificationStatus: { $in: ["approved", "claimed"] },
@@ -68,6 +69,13 @@ type LinkedUserFields = {
 
 const LINKEDIN_URL = /^https:\/\/([a-z]{2,3}\.)?linkedin\.com\//i;
 
+function safePhotoUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  if (url.startsWith("https://")) return url;
+  if (url.startsWith("/") && !url.startsWith("//")) return url;
+  return null;
+}
+
 function toPublic(
   doc: AlumnusFields,
   isAuthenticated: boolean,
@@ -95,7 +103,7 @@ function toPublic(
       allowLinkedIn && doc.linkedinUrl && LINKEDIN_URL.test(doc.linkedinUrl)
         ? doc.linkedinUrl
         : null,
-    photoUrl: doc.photoUrl?.startsWith("https://") ? doc.photoUrl : null,
+    photoUrl: safePhotoUrl(doc.photoUrl),
     ...(isAuthenticated && linkedUser
       ? {
           userId: String(linkedUser._id),
@@ -226,22 +234,33 @@ export async function getSpotlightAlumni(count = 4): Promise<PublicAlumnus[]> {
   await connection();
   try {
     await connectDB();
-    const docs = await Alumnus.aggregate<AlumnusFields>([
-      {
-        $match: {
-          ...LISTED,
-          role: { $type: "string", $ne: "" },
-          company: { $type: "string", $ne: "" },
-        },
-      },
+    const projection = Object.fromEntries(
+      PUBLIC_FIELDS.split(" ").map((field) => [field, 1])
+    );
+    const baseMatch = {
+      ...LISTED,
+      role: { $type: "string", $ne: "" },
+      company: { $type: "string", $ne: "" },
+    };
+
+    const withPhotos = await Alumnus.aggregate<AlumnusFields>([
+      { $match: { ...baseMatch, photoUrl: { $type: "string", $ne: "" } } },
       { $sample: { size: count } },
-      {
-        $project: Object.fromEntries(
-          PUBLIC_FIELDS.split(" ").map((field) => [field, 1])
-        ),
-      },
+      { $project: projection },
     ]);
-    return docs.map((doc) => toPublic(doc, false));
+
+    if (withPhotos.length >= count) {
+      return withPhotos.map((doc) => toPublic(doc, false));
+    }
+
+    const pickedIds = withPhotos.map((doc) => doc._id);
+    const remaining = await Alumnus.aggregate<AlumnusFields>([
+      { $match: { ...baseMatch, _id: { $nin: pickedIds } } },
+      { $sample: { size: count - withPhotos.length } },
+      { $project: projection },
+    ]);
+
+    return [...withPhotos, ...remaining].map((doc) => toPublic(doc, false));
   } catch (error) {
     console.error({ severity: "ERROR", event: "SPOTLIGHT_ALUMNI_FAILED", error });
     return [];
