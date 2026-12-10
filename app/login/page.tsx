@@ -14,11 +14,15 @@ const ERROR_MESSAGES: Record<string, string> = {
   SignupUnavailable: "Sign-up is temporarily unavailable. Please try again later.",
   TokenExpired: "That link has expired. Please start again.",
   InvalidToken: "That link is invalid. Please start again.",
+  AccountAlreadyExists:
+    "An account with that email already exists. Sign in and claim your profile at /claim.",
 };
 
 const SUCCESS_MESSAGES: Record<string, string> = {
   EmailVerified: "Your email is verified. You can sign in now.",
   AccountCreated: "Your account is ready. Sign in to continue.",
+  PasswordReset: "Your password has been updated. Sign in with your new password.",
+  InviteClaimed: "Your alumni profile is ready. Sign in to view your dashboard.",
 };
 
 const GENERIC_ERROR = "Something went wrong while signing you in. Please try again.";
@@ -204,7 +208,7 @@ export default async function LoginPage(props: {
                     PASSWORD
                   </label>
                   <Link
-                    href="/contact"
+                    href="/forgot-password"
                     className="text-[12px] leading-[16px] text-muted underline decoration-muted/60 underline-offset-2 transition-colors hover:text-foreground"
                   >
                     Forgot password?
